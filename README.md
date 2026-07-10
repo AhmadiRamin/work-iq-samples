@@ -10,8 +10,8 @@ Work IQ is the intelligence layer that powers Microsoft 365 Copilot, now availab
 |------|---------|----------------|
 | 1 | `Part1.GettingStarted` | First A2A call with raw `HttpClient` — token, message, answer, citations |
 | 2 | `Part2.ConversationalAgent` | A2A .NET SDK, multi-turn conversations, streaming (SSE) |
-| 3 | *(coming soon)* | Work IQ MCP tools |
-| 4 | *(coming soon)* | Workspaces for long-running agents, REST protocol |
+| 3 | `Part3.WorkIQMcp` | Work IQ MCP tools — the remote 10-tool server, runtime schema discovery, Copilot Studio and Foundry wiring |
+| 4 | `Part4.Workspaces` | Long-running agents — REST (Chat) domain, persistent state with a Workspaces seam |
 
 ## Prerequisites
 
@@ -106,6 +106,55 @@ Agent > The 2 PM customer call is organized by Priya Nair.
 - **Conversation state is just `contextId`.** The sample captures it from the response stream and sends it back on the next turn.
 - **Streaming answers arrive as `ArtifactUpdate` events.** The sample handles both append and replace semantics so output renders cleanly in the console.
 - **Citations currently arrive in status metadata.** The sample reads `attributions` from `Status.Message.Metadata` and prints them after the streamed answer completes.
+
+## Part 3 — Work IQ as MCP Tools
+
+**`Part3.WorkIQMcp`** connects to the remote Work IQ MCP server (`https://workiq.svc.cloud.microsoft/mcp`) with the official [MCP C# SDK](https://github.com/modelcontextprotocol/csharp-sdk) and runs the full discovery loop: list the ten tools, `search_paths`, `get_schema`, `fetch` real inbox data, `ask` Microsoft 365 Copilot to reason over it, and `create_entity` to leave a draft email in Outlook as proof of the write path.
+
+### Setup
+
+1. Use the same Entra app registration and delegated permission from Part 1.
+2. Open [Part3.WorkIQMcp/Program.cs](Part3.WorkIQMcp/Program.cs) and replace the `ClientId` / `TenantId` placeholders.
+
+### Run
+
+```bash
+cd Part3.WorkIQMcp
+dotnet run
+```
+
+### Key things to know
+
+- **Tool names are snake_case on the wire** (`get_schema`, `search_paths`, `create_entity`) — the [tool reference](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/tool-reference) is authoritative, not the marketing casing.
+- **`jsonBody` is a JSON-encoded *string*, not a JSON object.** Serialize first.
+- **Collection reads are policy-capped** — default `$top=25`, max 100; `$skip`/`$skiptoken` are blocked.
+- **Paths map to Microsoft Graph v1.0**; allowed prefixes today are `/me/`, `/users/`, `/sites/` (per-tenant policy can vary).
+
+## Part 4 — Long-Running Agents
+
+**`Part4.Workspaces`** is a weekly digest agent over the Work IQ REST (Chat) domain: it asks what happened on a project this week, compares against last week's digest (injected back via `additionalContext`), and persists the result through an `IAgentWorkspace` seam.
+
+> **Note:** the Work IQ Workspaces API doesn't have public reference docs yet (as of July 2026). The sample uses a `LocalFolderWorkspace` behind the seam; swap in a Work IQ Workspaces implementation when the reference ships — nothing else changes.
+
+### Setup
+
+1. Use the same Entra app registration and delegated permission from Part 1.
+2. Open [Part4.Workspaces/Program.cs](Part4.Workspaces/Program.cs) and replace the `ClientId` / `TenantId` placeholders.
+
+### Run
+
+```bash
+cd Part4.Workspaces
+dotnet run
+```
+
+Run it twice (edit the saved `latest-digest.md` in between) to see the persist → recall → compare loop.
+
+### Key things to know
+
+- **`locationHint` is required** on every `/chat` call — unlike A2A's optional `Location` metadata.
+- **REST is text-only and action-free**: no sending mail or booking meetings (that's the MCP tools in Part 3), and long-running *tasks* aren't supported — the loop lives in your agent.
+- **Citations arrive as `attributions`** on the response message; filter `attributionType == "citation"` to skip inline annotations.
 
 ## License
 
