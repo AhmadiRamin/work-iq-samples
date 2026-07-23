@@ -115,7 +115,9 @@ public sealed class WorkIQRestClient(HttpClient http)
         {
             ["message"]      = new { text = prompt },
             // Required on every chat call — this is not A2A's optional metadata.
-            ["locationHint"] = new { timeZone = TimeZoneInfo.Local.Id }
+            // The API wants IANA (e.g. "America/Los_Angeles"), but TimeZoneInfo.Local.Id
+            // returns the Windows name (e.g. "Pacific Standard Time") on Windows.
+            ["locationHint"] = new { timeZone = TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out var ianaId) ? ianaId : TimeZoneInfo.Local.Id }
         };
 
         // additionalContext is documented "extra grounding" — it's how we hand
@@ -126,6 +128,11 @@ public sealed class WorkIQRestClient(HttpClient http)
         var response = await http.PostAsync(
             $"{BaseUrl}/conversations/{conversationId}/chat",
             new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"));
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync();
+            Console.Error.WriteLine($"Chat failed ({(int)response.StatusCode} {response.StatusCode}): {errorBody}");
+        }
         response.EnsureSuccessStatusCode();
 
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
